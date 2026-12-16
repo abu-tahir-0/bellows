@@ -89,45 +89,51 @@ def permit_with_key(ctx, database, duration_s, node, code):
     return util.app(inner)(ctx)
 
 
+def print_clusters(title, clusters):
+    clusters = sorted(clusters.items())
+    if clusters:
+        click.echo(f"      {title}:")
+    for cluster_id, cluster in clusters:
+        click.echo(f"        {cluster.name} ({cluster_id})")
+
+
+async def list_devices(database):
+    config = {
+        zigpy.config.CONF_DATABASE: database,
+        bellows.config.CONF_DEVICE: {bellows.config.CONF_DEVICE_PATH: "/dev/null"},
+    }
+    app = await bellows.zigbee.application.ControllerApplication.new(
+        config, start_radio=False
+    )
+
+    try:
+        for ieee, dev in app.devices.items():
+            click.echo("Device:")
+            click.echo(f"  NWK: 0x{dev.nwk:04x}")
+            click.echo(f"  IEEE: {ieee}")
+            click.echo("  Endpoints:")
+            for epid, ep in dev.endpoints.items():
+                if epid == 0:
+                    continue
+                if ep.status == zigpy.endpoint.Status.NEW:
+                    click.echo("    %s: Uninitialized")
+                else:
+                    click.echo(
+                        "    %s: profile=0x%02x, device_type=%s"
+                        % (epid, ep.profile_id, ep.device_type)
+                    )
+                    print_clusters("Input Clusters", ep.in_clusters)
+                    print_clusters("Output Clusters", ep.out_clusters)
+    finally:
+        await app.shutdown()
+
+
 @main.command()
 @opts.database_file
 @click.pass_context
 def devices(ctx, database):
     """Show device database"""
-
-    def print_clusters(title, clusters):
-        clusters = sorted(clusters.items())
-        if clusters:
-            click.echo(f"      {title}:")
-        for cluster_id, cluster in clusters:
-            click.echo(f"        {cluster.name} ({cluster_id})")
-
-    loop = asyncio.get_event_loop()
-    config = {
-        zigpy.config.CONF_DATABASE: database,
-        bellows.config.CONF_DEVICE: {bellows.config.CONF_DEVICE_PATH: "/dev/null"},
-    }
-    config = bellows.config.CONFIG_SCHEMA(config)
-    app = loop.run_until_complete(
-        bellows.zigbee.application.ControllerApplication.new(config, start_radio=False)
-    )
-    for ieee, dev in app.devices.items():
-        click.echo("Device:")
-        click.echo(f"  NWK: 0x{dev.nwk:04x}")
-        click.echo(f"  IEEE: {ieee}")
-        click.echo("  Endpoints:")
-        for epid, ep in dev.endpoints.items():
-            if epid == 0:
-                continue
-            if ep.status == zigpy.endpoint.Status.NEW:
-                click.echo("    %s: Uninitialized")
-            else:
-                click.echo(
-                    "    %s: profile=0x%02x, device_type=%s"
-                    % (epid, ep.profile_id, ep.device_type)
-                )
-                print_clusters("Input Clusters", ep.in_clusters)
-                print_clusters("Output Clusters", ep.out_clusters)
+    asyncio.run(list_devices(database))
 
 
 @main.group()
